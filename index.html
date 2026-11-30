@@ -1072,8 +1072,14 @@ function buildExam(subj){
   if(subj==='math'){
     /* 外省真题（已按广西大纲筛选）优先替换同题型题位：每种题型最多 2 道（应用题 1 道），只用已开放讲次且近 14 天没做过的 */
     const zt=ty=>Q.filter(q=>q.s==='math'&&q.src&&q.t===ty&&qOpen(q)&&!seen(q.id,14));
+    /* v21 修复：真题位为 0 时，pickCurve 抽到的真题会被丢掉导致少题（22 题/138 分）；现在非真题不够就从全池补足到 n 道 */
     const slot=(ty,n,sd,bnd,sc,max)=>{const arr=pickCurve('math',[ty],n,sd,...bnd);const z=zt(ty).slice(0,max);
-      if(z.length){const keep=arr.filter(a=>!a.src).slice(0,n-z.length);z.forEach(q=>items.push({qid:q.id,score:sc,zt:1}));floor=Math.max(floor,0.3);push(keep,sc)}else push(arr,sc)};
+      const taken=items.map(i=>i.qid).concat(z.map(q=>q.id));
+      let keep=arr.filter(a=>!a.src&&taken.indexOf(a.id)<0).slice(0,n-z.length);
+      if(keep.length<n-z.length){
+        const extra=fresh(pool('math',[ty],false).filter(q=>qOpen(q)&&!q.src&&taken.indexOf(q.id)<0&&keep.indexOf(q)<0),n-keep.length);
+        keep=keep.concat(extra.slice(0,n-z.length-keep.length))}
+      z.forEach(q=>items.push({qid:q.id,score:sc,zt:1}));if(z.length)floor=Math.max(floor,0.3);push(keep,sc)};
     slot(1,10,seed,[0,.43],5,2);slot(2,4,seed+1,[.43,.6],5,2);slot(3,7,seed+2,[.6,.9],8,2);slot(4,2,seed+3,[.9,1],12,1);
   }
   if(subj==='mathzt'){   /* 外省真题集：只收按广西大纲筛过的外省真题，按广西题型分值计 */
