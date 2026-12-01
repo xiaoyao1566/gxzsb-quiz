@@ -70,6 +70,12 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:-
 .fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 2px;font-size:.92em;line-height:1.15}
 .fr .nu{border-bottom:1.2px solid currentColor;padding:0 3px}
 .fr .de{padding:0 3px}
+.pw{display:inline-flex;align-items:stretch;vertical-align:middle;margin:0 2px}
+.pwb{font-size:1.9em;line-height:.8;font-weight:300;transform:scaleY(1.15);transform-origin:center}
+.pws{display:inline-flex;flex-direction:column;justify-content:center;padding:0 6px;line-height:1.45;text-align:left}
+.pwr{white-space:nowrap}
+.sq .rd{text-decoration:overline;padding:0 2px}
+sup,sub{font-size:.72em}
 sup{font-size:.72em;vertical-align:super}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:88px;background:#16324f;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:99}
 .toast.on{opacity:1}
@@ -117,9 +123,19 @@ function md(){const d=day();return d.slice(5).replace('-','-')}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 /* 数学式渲染：frac{a}{b} → 上下分式；^ 上标 */
 function mth(s){
-  let t=esc(s);
+  let t=esc(String(s==null?'':s).replace(/<=/g,'≤').replace(/>=/g,'≥').replace(/!=/g,'≠'));
+  /* 分段函数 f(x)={A, 条件1; B, 条件2} → 左大括号竖排（先转义再匹配，拆分时跳过 &gt; 里的分号） */
+  t=t.replace(/=\s*\{([^{}]*?[;；][^{}]*?)\}/g,function(m,body){
+    var rows=[],cur='';
+    for(var i=0;i<body.length;i++){ if((body[i]===';'||body[i]==='；')&&!/&[a-z]+$/i.test(cur)){rows.push(cur);cur=''} else cur+=body[i] }
+    rows.push(cur);
+    return '=<span class="pw"><span class="pwb">{</span><span class="pws">'+rows.map(function(r){return '<span class="pwr">'+r.trim().replace(/[,，]\s*(?=[a-z]\s*(?:[<>≤≥=≠]|&[gl]t;))/i,'，  ')+'</span>'}).join('')+'</span></span>'});
   for(let k=0;k<3;k++) t=t.replace(/\\?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,'<span class="fr"><span class="nu">$1</span><span class="de">$2</span></span>');
-  t=t.replace(/\^\{([^{}]*)\}/g,'<sup>$1</sup>').replace(/\^(\w)/g,'<sup>$1</sup>').replace(/\^([\-\d]+)/g,'<sup>$1</sup>');
+  /* 根号：√(x+1) → 带上划线 */
+  t=t.replace(/√\(([^()]*)\)/g,'<span class="sq">√<span class="rd">$1</span></span>');
+  /* 上标 / 下标 */
+  t=t.replace(/\^\{([^{}]*)\}/g,'<sup>$1</sup>').replace(/\^\(([^()]*)\)/g,'<sup>$1</sup>').replace(/\^([\-\d]+)/g,'<sup>$1</sup>').replace(/\^(\w)/g,'<sup>$1</sup>');
+  t=t.replace(/_\{([^{}]*)\}/g,'<sub>$1</sub>').replace(/_\(([^()]*)\)/g,'<sub>$1</sub>');
   return t.replace(/\n/g,'<br>');
 }
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
@@ -1387,9 +1403,9 @@ function wbDump(){
   if(!ids.length){toast('错题本是空的，先去刷题');return}
   const rows=ids.map(function(id,i){const q=byId(id);
     let o='';
-    if(q.t===1&&q.o&&q.o.length)o='<div class="o">'+q.o.map(function(x,j){return 'ABCD'[j]+'. '+esc(x)}).join('　')+'</div>';
-    return '<div class="q"><div class="t">'+(i+1)+'. ['+SNAME[q.s]+' · '+esc(q.kp||'')+'] '+esc(q.q)+'</div>'+o
-      +'<div class="a">答案：'+esc(String(q.a||''))+'</div><div class="x">'+esc(q.x||'')+'</div></div>';
+    if(q.t===1&&q.o&&q.o.length)o='<div class="o">'+q.o.map(function(x,j){return 'ABCD'[j]+'. '+mth(x)}).join('　')+'</div>';
+    return '<div class="q"><div class="t">'+(i+1)+'. ['+SNAME[q.s]+' · '+esc(q.kp||'')+'] '+mth(q.q)+'</div>'+o
+      +'<div class="a">答案：'+mth(String(q.a||''))+'</div><div class="x">'+mth(q.x||'')+'</div></div>';
   }).join('');
   const w=window.open('','_blank');
   if(!w){toast('浏览器拦了新窗口，请允许弹窗后重试');return}
