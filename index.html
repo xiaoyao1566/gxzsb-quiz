@@ -399,11 +399,23 @@ function planSet(w){
   }
   return out;
 }
+function hasVar(id){const q=byId(id);return !!q&&Q.some(x=>x.s===q.s&&x.kp===q.kp&&x.id!==q.id)}
+function varQ(id){
+  const q=byId(id);if(!q)return null;
+  const arr=Q.filter(x=>x.s===q.s&&x.kp===q.kp&&x.id!==q.id&&x.t===q.t);
+  const pool=arr.length?arr:Q.filter(x=>x.s===q.s&&x.kp===q.kp&&x.id!==q.id);
+  if(!pool.length)return null;
+  pool.sort((a,b)=>(seen(a.id,30)?1:0)-(seen(b.id,30)?1:0)||(st.ans[a.id]?1:0)-(st.ans[b.id]?1:0));
+  return pool[0];
+}
 function rec(q,ok){
   st.ans[q.id]={ok,ts:Date.now()};
   const m=st.mk[q.kp]||(st.mk[q.kp]={n:0,r:0});m.n++;if(ok)m.r++;
   updElo(q,ok);
-  if(ok)wbOK(q.id);else{wbAdd(q.id);ui.causeFor=q.id;}
+  if(ok){
+    if(ui.varFor&&st.wrong[ui.varFor]){st.wrong[ui.varFor].var=1;st.wrong[ui.varFor].varAt=day();toast('变式做对了，这道算真懂了');ui.varFor=null}
+    wbOK(q.id);
+  }else{wbAdd(q.id);ui.causeFor=q.id;}
   bump(ok);save();
 }
 function dayPlus(n){const d=new Date();d.setDate(d.getDate()+n);
@@ -418,7 +430,7 @@ function wbOK(id){
   const w=st.wrong[id];if(!w)return;
   w.ok=(w.ok||0)+1;
   const need=((w.n||1)>=3)?3:2;  /* 顽固错题要连对 3 次才出库 */
-  if(w.ok>=need){delete st.wrong[id];save();return}
+  if(w.ok>=need&&(w.var||!hasVar(id))){delete st.wrong[id];save();return}
   w.due=dayPlus([1,3,7,14,30][Math.min(w.ok,4)]);
   save();
 }
@@ -729,6 +741,11 @@ function render(){
     h+='<div class="card">'+qCard(q,{sel:rev.sel,typed:rev.typed,show:rev.show,ok:rev.ok})+'</div>';
     if(rev.show&&q.t!==1){
       h+='<div class="fb"><button class="btn sm ghost" data-act="selfok">做对了</button><button class="btn sm ghost" data-act="selfbad">做错了</button></div>';
+    }
+    if(rev.show&&rev.ok===false){
+      const w=st.wrong[q.id]||{};
+      h+='<div class="card" style="margin-top:10px;background:#fffaf3;border:1px solid #f3dcc0"><h3 style="color:#a9551a">换一道同知识点的题，验一下是不是真懂</h3><div class="muted" style="font-size:12.5px">原题刚看过答案，再做一遍记的是答案；换一道考同一知识点的，才算学会。做对才把这道错题出库。</div>'+
+         '<div class="row" style="margin-top:8px"><button class="btn pri" data-act="varq" data-v="'+q.id+'">'+(w.var?'再验一道变式':'练 1 道'+esc(q.kp)+'变式')+'</button>'+(w.var?'<span class="tag" style="background:#d9f0e3;color:#166b4d;align-self:center">变式已通过</span>':'')+'</div></div>';
     }
     if(rev.show&&rev.ok===false&&!st.err.byQ[q.id]){
       h+='<div class="card" style="margin-top:10px"><h3>这道错在哪？</h3><div class="muted">选一个，系统据此决定明天怎么补</div>';
@@ -1092,7 +1109,8 @@ function render(){
     const due=all.filter(function(id){return st.wrong[id].due<=today});
     const hard=all.filter(function(id){return (st.wrong[id].n||0)>=3&&st.wrong[id].due>today});
     const soon=all.filter(function(id){return st.wrong[id].due>today&&(st.wrong[id].n||0)<3});
-    h+='<div class="hd"><h1>错题本</h1><div class="sub">答错次日必复习 · 连对 2 次出库 · 顽固错题连对 3 次</div></div><div class="wrap">';
+    h+='<div class="hd"><h1>错题本 · 三步回炉</h1><div class="sub">①当时看解析 ②做同知识点变式（才算真懂）③隔 1/3/7 天重做原题 · 变式没通过不出库</div></div><div class="wrap">';
+    h+='<div class="card" style="background:#fffaf3;border:1px solid #f3dcc0"><div style="font-size:13.5px;line-height:1.75;color:#7a3d10"><b>为什么不能只重做原题</b>：刚看完答案再做一遍，记住的是「这个位置选 B」，不是原理。所以每道错题都要换一道考同一知识点的题验一次，做对了才算出库；原题再按 1、3、7 天回来重做，把短期记忆拖成长期。</div></div>';
     h+='<div class="stat"><div><b>'+due.length+'</b><span>今日该复习</span></div><div><b>'+hard.length+'</b><span>顽固错题</span></div><div><b>'+soon.length+'</b><span>未到期</span></div><div><b>'+all.length+'</b><span>在册总数</span></div></div>';
     if(due.length){
       h+='<div class="card"><h3>先做今天这 '+due.length+' 道</h3><div class="muted" style="font-size:12.5px;margin-bottom:8px">按到期日排；答对会把下次复习推后，答错一律回到明天。</div><button class="btn acc" data-act="review">开始复习</button></div>';
@@ -1115,7 +1133,8 @@ function render(){
         h+='<div class="item"><div><span class="tag">'+SUB[q.s]+'·'+esc(q.kp||'')+'</span>'
           +(c?'<span class="tag" style="background:#fbf0d8;color:#a8761b">'+esc(c)+'</span>':'')+'</div>'
           +'<div style="margin-top:4px">'+mth(String(q.q).slice(0,66))+(String(q.q).length>66?'…':'')+'</div>'
-          +'<div class="muted" style="font-size:12px;margin-top:3px">错 '+(w.n||1)+' 次 · 已连对 '+(w.ok||0)+' 次 · '+w.due+' 复习</div></div>';
+          +'<div class="muted" style="font-size:12px;margin-top:3px">错 '+(w.n||1)+' 次 · 已连对 '+(w.ok||0)+' 次 · '+w.due+' 复习'+(w.var?' · 变式 ✓':' · 变式未验')+'</div>'
+          +'<button class="btn sm '+(w.var?'ghost':'pri')+'" style="margin-top:6px" data-act="varq" data-v="'+id+'">'+(w.var?'再练一道变式':'练变式（验真懂）')+'</button></div>';
       });
       h+='</div></div>';
     });
@@ -1465,6 +1484,9 @@ document.addEventListener('click',e=>{
     save();render();return}
   if(act==='selfok'||act==='selfbad'){const q=byId(ui.run.items[ui.idx]);const rev=ui.rev[q.id];const ok=act==='selfok';
     rev.ok=ok;rev.show=true;rec(q,ok);render();return}
+  if(act==='varq'){const id=Number(v),q0=byId(id),vq=varQ(id);
+    if(!vq){toast('这个知识点暂时没有第二道题，先隔天重做原题');return}
+    ui.varFor=id;ui.view='run';ui.run={items:[vq.id],name:'变式 · '+(q0?q0.kp:'')};ui.idx=0;ui.rev={};render();return}
   if(act==='cause'){const id=ui.causeFor;if(id){st.err.byQ[id]=v;st.err.counts[v]=(st.err.counts[v]||0)+1;ui.causeFor=null;save();toast('已记录：'+v);render()}return}
   if(act==='submit'){submitExam();return}
   if(act==='quitExam'){if(timerId){clearInterval(timerId);timerId=null}ui.exam=null;ui.view='home';toast('已放弃本卷，不计分');render();return}
