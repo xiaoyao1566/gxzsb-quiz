@@ -1152,16 +1152,16 @@ function render(){
     if(w){
       const st1=st.wd[w.w]||{lv:0};
       h+='<div class="prog"><i style="width:'+(i/q.length*100)+'%"></i></div>';
-      const wg=w.g==null?4:w.g;
-      h+='<div class="card center"><div style="font-size:32px;font-weight:700;letter-spacing:.5px">'+esc(w.w)+'</div><div class="muted">'+(w.ph?'/'+esc(w.ph)+'/　':'')+esc(w.p)+' 　<span class="tag">'+esc((WSTG[wg]||WSTG[4]).n)+'</span></div>';
+      const wg=w.g==null?4:w.g,dir=((w.w.charCodeAt(0)+w.w.length)%2)?'e2c':'c2e';
+      h+='<div class="card center"><div class="muted" style="font-size:12px;letter-spacing:1px">'+(dir==='e2c'?'英 → 中':'中 → 英')+'</div><div style="font-size:32px;font-weight:700;letter-spacing:.5px;'+(dir==='c2e'?'font-size:27px;':'')+'">'+esc(dir==='e2c'?w.w:w.z)+'</div><div class="muted">'+(dir==='e2c'&&w.ph?'/'+esc(w.ph)+'/　':'')+(dir==='e2c'?esc(w.p)+'　':'')+'<span class="tag">'+esc((WSTG[wg]||WSTG[4]).n)+'</span></div>';
       h+='<div class="muted" style="margin-top:6px">第 '+(i+1)+'/'+q.length+' 个 · 连击 '+((ui.combo||0))+'</div></div>';
       if(!ui.wShow){
-        h+='<div class="card"><h3>先别看答案</h3><div class="muted">在心里说出中文意思，再选一个</div>';
+        h+='<div class="card"><h3>先别看答案</h3><div class="muted">'+(dir==='e2c'?'在心里说出中文意思，再选一个':'在心里说出英文单词（拼得出来再算认识），再选一个')+'</div>';
         h+='<div class="fb" style="flex-direction:column"><button class="btn" data-act="wrate" data-v="2">认识，秒答出来</button>';
         h+='<button class="btn ghost" style="margin-top:8px" data-act="wrate" data-v="1">见过，但想不起意思</button>';
         h+='<button class="btn ghost" style="margin-top:8px" data-act="wrate" data-v="0">完全没见过</button></div></div>';
       }else{
-        h+='<div class="card"><h3 style="color:var(--acc)">'+esc(w.z)+'</h3>'+(w.e?'<div style="font-size:15px">'+esc(w.e)+'</div>':'<div class="muted">课标词表释义（来自开源词典 ECDICT）· 无例句</div>');
+        h+='<div class="card">'+(dir==='e2c'?'<h3 style="color:var(--acc)">'+esc(w.z)+'</h3>':'<h3 style="color:var(--acc);font-size:26px">'+esc(w.w)+'</h3><div class="muted">'+(w.ph?'/'+esc(w.ph)+'/　':'')+esc(w.p)+'　（'+esc(w.z)+'）</div>')+(w.e?'<div style="font-size:15px">'+esc(w.e)+'</div>':'<div class="muted">课标词表释义（来自开源词典 ECDICT）· 无例句</div>');
         if(w.tip)h+='<div class="muted" style="margin-top:8px">记忆点：'+esc(w.tip)+'</div>';
         h+='</div>';
         h+='<button class="btn pri" data-act="wnext">下一个</button>';
