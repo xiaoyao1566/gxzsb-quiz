@@ -128,7 +128,8 @@ function norm(){
   if(!st.elo)st.elo={kp:{}};if(!st.elo.kp)st.elo.kp={};
   if(!st.wd)st.wd={};if(!st.fm)st.fm={};if(!st.dr)st.dr={};
   if(!st.err)st.err={counts:{},byQ:{}};if(!st.vid)st.vid={};if(!st.revDone)st.revDone={};if(!st.vidTs)st.vidTs={};if(!st.lastV)st.lastV={};if(!st.autoDone)st.autoDone={};
-  if(!st.fav)st.fav={};}
+  if(!st.fav)st.fav={};
+  if(!st.v42budget&&day()<='2027-02-28'){st.vbudget=50;st.v42budget=1;}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
 function expCode(){return 'ZSB1.'+btoa(unescape(encodeURIComponent(JSON.stringify(st))))}
 function parseCode(s){s=String(s||'').replace(/\s+/g,'');if(!s.startsWith('ZSB1.'))throw 0;
@@ -161,11 +162,43 @@ function rnd(seed){let s=seed||12345;return function(){s=(s*1103515245+12345)&0x
 function byId(id){return Q.find(q=>q.id===id)}
 function pool(subj,types,useGroup){let a=Q.filter(q=>q.s===subj&&types.indexOf(q.t)>=0);if(!useGroup)a=a.filter(q=>q.g==null);return a}
 function take(arr,n,seed){const r=rnd(seed);const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
+/* ===== v42 一轮章节闭环：2026-12-08～2027-02-28 ===== */
+function firstRound(){return day()>='2026-12-08'&&day()<='2027-02-28'}
+function vBudget(){return firstRound()?(st.vbudget||50):(st.vbudget||120)}
+function chOrder(k){const out=[];PLAN.forEach(p=>(p.ch||[]).forEach(ch=>{const l=LW[ch];if(l&&l.s===k&&out.indexOf(ch)<0&&VID[k]&&vPsCh(k,ch).some(x=>x.ch!=='skip'))out.push(ch)}));return out}
+function chVideoDone(k,ch){const ps=vPsCh(k,ch).filter(x=>x.ch!=='skip');return ps.length>0&&ps.every(x=>!!st.vid[vKey(k,vH(x))])}
+function chStats(ch){const a=[];Q.forEach(q=>{if(q.ch!==ch||q.g!=null)return;const x=st.ans[q.id];if(x&&x.ts)a.push({id:q.id,ok:!!x.ok,ts:x.ts})});
+  a.sort((x,y)=>y.ts-x.ts);const b=a.slice(0,25),r=b.filter(x=>x.ok).length;
+  return {n:b.length,r:r,acc:b.length?Math.round(r/b.length*100):0,total:a.length,last:b.length?b[0].ts:0}}
+function chapterPassed(k,ch){return chVideoDone(k,ch)&&chStats(ch).n>=15&&chStats(ch).acc>=70}
+function loopCh(k){const a=chOrder(k);for(let i=0;i<a.length;i++)if(!chapterPassed(k,a[i]))return a[i];return null}
+function chSmallOpen(k,ch){if(!chVideoDone(k,ch))return false;let ts=0;vPsCh(k,ch).forEach(x=>{ts=Math.max(ts,st.vidTs[vKey(k,vH(x))]||0)});return !!ts&&Date.now()-ts>=3*86400000}
+function chapterQuiz(k,ch,n){
+  n=n||20;const force=(k==='math'||k==='en');
+  let all=Q.filter(q=>q.s===k&&q.ch===ch&&q.g==null&&q.lv!=='冲刺'&&(force||qOpen(q)));
+  const small=chSmallOpen(k,ch),ids=[],out=[];
+  function add(a,m){const fr=a.filter(q=>ids.indexOf(q.id)<0&&!seen(q.id,14)),pool=fr.length?fr:a.filter(q=>ids.indexOf(q.id)<0);
+    take(pool,m,hash(day()+k+ch+out.length)).forEach(q=>{if(ids.indexOf(q.id)<0){ids.push(q.id);out.push(q)}})}
+  const wrong=all.filter(q=>st.wrong[q.id]);add(wrong,1);
+  const base=all.filter(q=>(q.t===1||q.t===2)&&q.lv==='基础'),cs=chStats(ch),quota=small?14:19;
+  if(cs.n>=15&&cs.acc<70){const weak={};all.forEach(q=>{const a=st.ans[q.id];if(a&&!a.ok)weak[q.kp]=1});
+    add(base.filter(q=>weak[q.kp]),Math.ceil(Math.max(0,quota-out.length)/2))}
+  add(base,Math.max(0,quota-out.length));
+  if(small)add(all.filter(q=>q.lv==='强化'),5);
+  add(all.filter(q=>(q.t===1||q.t===2)&&q.lv!=='强化'),n-out.length);
+  add(all,n-out.length);
+  return {items:out.map(q=>q.id),small:small,n:out.length,ch:ch,k:k}}
+function basicDayQ(k,ch,n){if(!ch)return [];
+  const a=Q.filter(q=>q.s===k&&q.ch===ch&&q.g==null&&(q.t===1||q.t===2)&&q.lv==='基础');
+  const fr=a.filter(q=>!seen(q.id,14));return take(fr.length>=n?fr:a,n,hash(day()+k+ch+'basic'))}
+function shortPassage(seed){const gs=PG.map((p,i)=>i).filter(i=>{const qs=Q.filter(q=>q.g===i&&q.t===1);return qs.length===5&&!seen(qs[0].id,14)});
+  if(!gs.length)return [];const g=gs[Math.floor(rnd(seed)()*gs.length)];return Q.filter(q=>q.g===g&&q.t===1)}
+
 /* 每日30题：数学12 + 英语12 + 电工3 + 制图3（按卷面 150/150/150/150 配比），按日期固定 */
 function watchedChapters(k){const out=[];(VID[k]?VID[k].parts:[]).forEach(x=>{if(x.ch!=='skip'&&st.vid[vKey(k,vH(x))]&&out.indexOf(x.ch)<0)out.push(x.ch)});return out}
 /* 同章补题：只从“看过≥1讲的章节”里拿，不跨章 */
 function chapterFill(k,n,seed,types,excl){
-  const chs=watchedChapters(k);if(!chs.length)return [];
+  const chs=firstRound()?(loopCh(k)?[loopCh(k)]:[]):watchedChapters(k);if(!chs.length)return [];
   let arr=Q.filter(q=>q.s===k&&chs.indexOf(q.ch)>=0&&types.indexOf(q.t)>=0&&q.g==null&&excl.indexOf(q.id)<0);
   if(st.openAll)return [];
   const r=rnd(seed),out=[];const ws=arr.map(q=>{const gap=1-masteryOf(q.kp);return ((qOf(q.ch).w||10)/100)*(0.15+0.85*gap)*(seen(q.id,14)?0.5:1)});
@@ -173,6 +206,12 @@ function chapterFill(k,n,seed,types,excl){
   while(out.length<n&&arr.length){let x=r()*tot,i=0;while(i<arr.length-1&&x>ws[i]){x-=ws[i];i++}out.push(arr[i]);tot-=ws[i];ws.splice(i,1);arr.splice(i,1)}
   return out}
 function dailySet(){
+  if(firstRound()){
+    const seed=hash(day()),m=basicDayQ('math',loopCh('math')||'m1',10);
+    const eg=basicDayQ('en',loopCh('en')||'e1',5),rd=shortPassage(seed+8);
+    const all=m.concat(eg,rd);
+    return {items:all.map(q=>q.id),core:all.length,name:'今日并行 '+all.length+' 题（数学基础 '+m.length+'＋英语语法 '+eg.length+'＋短阅读 '+rd.length+'）'};
+  }
   /* 电工/制图没开课时，缺口回补数学英语；电工只抽 4 选项单选或填空，判断题不进每日 */
   const seed=hash(day());
   const m=pickSmart('math',12,seed,[1,2,3,4]);
@@ -271,6 +310,11 @@ function planItems(){
   const w=planIdx(),di=((n%7)+7)%7,out=[];
   const wi=wdItem();if(wi)out.push({k:'wc',p:wi.p});
   if(di===6)return out;                        /* 周日只背单词，复盘另算 */
+  if(firstRound()){
+    const B=vBudget()*60,lists=['ee','zg'].map(k=>{const ch=loopCh(k);return ch?vPsCh(k,ch).filter(x=>x.ch!=='skip'&&!st.vid[vKey(k,vH(x))]).map(x=>({k:k,p:vH(x)})):[]});
+    let used=0,go=true;
+    while(go){go=false;lists.forEach(L=>{if(!L.length)return;const x=L[0],m=vMin(x)*60;if(used+m<=B){out.push(x);L.shift();used+=m;go=true}})}
+    return out}
   const ml=MWW[w]||[];
   if(ml.length){const mi=Math.min(di,ml.length-1),tg=ml[mi];
     if(!st.vid[vKey('math',tg)])out.push({k:'math',p:tg});
@@ -285,19 +329,20 @@ function planItems(){
     let u=0;cand.slice(0,3).forEach(p=>{const m=vMin({k:k,p:p});if(u+m*60<=rem/2+600){out.push({k:k,p:p});u+=m*60}})});
   return out}
 function dayPlan(){
-  const t=day(),sig=vidSig()+':p'+planIdx()+':w'+((DATA.WDL||[]).length);
+  const t=day(),sig=vidSig()+':p'+planIdx()+':w'+((DATA.WDL||[]).length)+':r'+(firstRound()?1:0)+':c'+loopCh('ee')+'/'+loopCh('zg');
   if(st.dayPlan&&st.dayPlan.date===t&&st.dayPlan.sig===sig)return st.dayPlan;
   st.dayPlan={date:t,items:planItems(),sig};save();return st.dayPlan}
 function dayPlanMore(){const dp=dayPlan();if(dp.items.some(x=>!itemDone(x)))return;
-  const n0=dp.items.length;fillPlan(dp.items,(st.vbudget||120)*60/2,1);
+  if(firstRound()){toast('本章课已看完：先刷本章 15–25 题，正确率达到 70% 自动开下一章');return}
+  const n0=dp.items.length;fillPlan(dp.items,vBudget()*60/2,1);
   for(let i=n0;i<dp.items.length;i++)dp.items[i].extra=1;
   save();if(dp.items.length===n0)toast('全部网课都看完了，改为做题巩固')}
-function planProg(){const subs=subjOrder();let n=0,d=0;subs.forEach(k=>{const a=vAll(k);n+=a.n;d+=a.d});
+function planProg(){const subs=firstRound()?['ee','zg']:subjOrder();let n=0,d=0;subs.forEach(k=>{const a=vAll(k);n+=a.n;d+=a.d});
   const leftMin=subs.reduce((s,k)=>s+vPs(k).filter(x=>!st.vid[vKey(k,vH(x))]).reduce((a,x)=>a+x.dur,0),0)/60;
-  const days=Math.ceil(leftMin/Math.max(10,(st.vbudget||120)));const fin=new Date(Date.now()+days*86400000);
+  const days=Math.ceil(leftMin/Math.max(10,vBudget()));const fin=new Date(Date.now()+days*86400000);
   return {n,d,leftMin,fin:fin.getFullYear()+'-'+String(fin.getMonth()+1).padStart(2,'0')+'-'+String(fin.getDate()).padStart(2,'0')}}
 function chPick(chs,n,seed,pred){
-  let arr=Q.filter(q=>chs.indexOf(q.ch)>=0&&q.g==null&&(q.t===1||q.t===2)&&qOpen(q));
+  let arr=Q.filter(q=>chs.indexOf(q.ch)>=0&&q.g==null&&(q.t===1||q.t===2)&&qOpen(q)&&(!firstRound()||q.lv!=='冲刺'));
   if(pred){const sub=arr.filter(pred);if(sub.length)arr=sub}
   if(!arr.length)return [];
   const w=arr.map(q=>{const gap=1-masteryOf(q.kp);const kc=st.err.byQ[q.id]?0.35:1;return ((qOf(q.ch).w||10)/100)*(0.15+0.85*gap)*kc*(seen(q.id,14)?0.5:1)});
@@ -365,7 +410,8 @@ function sylGap(kp){
 function df(lv){return lv==='基础'?1:(lv==='强化'?0.8:(lv==='冲刺'?0.25:0.6))}
 function candidates(subj,types){
   const chs=openChapters(subj);if(!chs.length)return null;
-  return Q.filter(q=>q.s===subj&&qOpen(q)&&types.indexOf(q.t)>=0&&q.g==null);
+  const cur=firstRound()?loopCh(subj):null;if(firstRound()&&!cur)return null;
+  return Q.filter(q=>q.s===subj&&qOpen(q)&&types.indexOf(q.t)>=0&&q.g==null&&(!firstRound()||(q.ch===cur&&q.lv!=='冲刺')));
 }
 function weightOf(q){const kw=(KW[q.ch]||1)*(KPW[q.kp]||1);const gap=1-masteryOf(q.kp); /* v25：权重只看大纲分值，不再乘章节课时 */
   let d=df(q.lv);const c=causeOf(q.kp);
@@ -376,6 +422,7 @@ function weightOf(q){const kw=(KW[q.ch]||1)*(KPW[q.kp]||1);const gap=1-masteryOf
   return Math.max(0.02,kw*(0.2+gap*0.8)*d)}
 const P_START=Date.parse('2026-11-30T00:00:00+08:00'),P_END=Date.parse('2027-04-25T00:00:00+08:00');
 function phase(){
+  if(firstRound())return{n:'一轮·章节闭环',lo:-0.9,hi:-0.4,p:Math.min(99,Math.round(doneCount()/Math.max(1,LS.length)*100))};
   const r=Math.max(0,Math.min(1,(Date.now()-P_START)/(P_END-P_START)));
   if(r<0.35)return{n:'基础期',lo:-0.9,hi:0.2,p:Math.round(r*100)};
   if(r<0.75)return{n:'强化期',lo:-0.4,hi:0.6,p:Math.round(r*100)};
@@ -384,7 +431,7 @@ function phase(){
 function seen(id,d){const a=st.ans[id];return !!a&&!!a.ts&&(Date.now()-a.ts)<(d||14)*86400000}
 function fresh(list,d){const f=list.filter(q=>!seen(q.id,d||14));return f.length?f:list}
 function chapterShare(subj,types,n){
-  let c=candidates(subj,types);if(c===null)c=pool(subj,types,false);
+  let c=candidates(subj,types);if(c===null){if(firstRound())return [];c=pool(subj,types,false)}
   const tot=c.reduce((s,q)=>s+(qOf(q.ch).w||10),0)||1,sh={};
   c.forEach(q=>{sh[q.ch]=(sh[q.ch]||0)+(qOf(q.ch).w||10)/tot});
   Object.keys(sh).forEach(k=>sh[k]=sh[k]*n);return sh;
@@ -455,7 +502,8 @@ function weekStats(w){
 }
 function planSet(w){
   const p=PLAN[w-1];if(!p)return null;
-  let pool=Q.filter(q=>q.g==null&&p.ch.indexOf(q.ch)>=0&&[1,2,3].indexOf(q.t)>=0&&qOpen(q));
+  const cur={};if(firstRound())['math','en','ee','zg'].forEach(k=>{const c=loopCh(k);if(c)cur[c]=1});
+  let pool=Q.filter(q=>q.g==null&&(firstRound()?cur[q.ch]:p.ch.indexOf(q.ch)>=0)&&[1,2,3].indexOf(q.t)>=0&&qOpen(q)&&(!firstRound()||q.lv!=='冲刺'));
   const fr=fresh(pool,14);if(fr.length)pool=fr;
   const r=rnd(hash('plan'+w+day())),out=[];
   let ws=pool.map(q=>weightOf(q)),tot=ws.reduce((a,b)=>a+b,0);
@@ -787,11 +835,11 @@ function render(){
   let h='';
   if(ui.view==='home'){
     const t=todayStat(), w=weekStat(), due=dueWrong().length, ph=phase();
-    h+='<div class="hd"><h1>专升本学习 · 学＋练＋诊断</h1><div class="sub">广西2027 · 装备制造大类 · 每日3小时 · 视频2h＋1h做题 · 距考试约 '+(function(){var e=new Date("2027-04-24T09:00:00+08:00");return Math.max(0,Math.ceil((e-Date.now())/86400000))})()+' 天</div></div><div class="wrap">';
+    h+='<div class="hd"><h1>专升本学习 · 学＋练＋诊断</h1><div class="sub">广西2027 · 装备制造大类 · 每日3小时 · '+(firstRound()?'一轮章节闭环 · 2月底前一章一清':'视频2h＋1h做题')+' · 距考试约 '+(function(){var e=new Date("2027-04-24T09:00:00+08:00");return Math.max(0,Math.ceil((e-Date.now())/86400000))})()+' 天</div></div><div class="wrap">';
     {const pw=PLAN[planIdx()-1],dp=dayPlan(),its=dp.items,nd=its.filter(x=>!itemDone(x)).length,pg=planProg();
      h+='<div class="card" style="border-left:4px solid var(--acc)"><h3>今日课程 · '+dateLab(dp.date)+'</h3>';
-     h+='<div class="muted" style="margin-bottom:6px">'+its.length+' 讲 · 约 '+its.reduce((s,x)=>s+vMin(x),0)+' 分钟'+(nd?' · 还剩 '+nd+' 讲没看':' · 已全部看完')+'｜单词课排最前，先背单词再看别的；数学每天1讲、英语周一/三/五1讲，专业课按本周章节补满时长。数学/英语没看完的下次自动补，全部看完后可「提前学」</div>';
-     h+='<div class="row" style="gap:6px;margin-bottom:8px"><span class="muted" style="font-size:12px;align-self:center">每天视频时长</span>'+[90,120,180].map(b=>'<button class="btn sm '+((st.vbudget||120)===b?'pri':'ghost')+'" data-act="vbudget" data-v="'+b+'">'+b+'分</button>').join('')+'</div>';
+     h+='<div class="muted" style="margin-bottom:6px">'+its.length+' 讲 · 约 '+its.reduce((s,x)=>s+vMin(x),0)+' 分钟'+(nd?' · 还剩 '+nd+' 讲没看':' · 已全部看完')+'｜'+(firstRound()?'单词 20 分钟另算；主队列只排当前电工/制图章节，每天 40–50 分钟。本章课看完＋最近 15–25 题正确率 ≥70% 才开下一章。数学、英语在下方并行，不占主视频时间':'单词课排最前，先背单词再看别的；数学每天1讲、英语周一/三/五1讲，专业课按本周章节补满时长。数学/英语没看完的下次自动补，全部看完后可「提前学」')+'</div>';
+     h+='<div class="row" style="gap:6px;margin-bottom:8px"><span class="muted" style="font-size:12px;align-self:center">'+(firstRound()?'每天专业课视频':'每天视频时长')+'</span>'+(firstRound()?[40,50,60]:[90,120,180]).map(b=>'<button class="btn sm '+(vBudget()===b?'pri':'ghost')+'" data-act="vbudget" data-v="'+b+'">'+b+'分</button>').join('')+'</div>';
      its.forEach(x=>{
       if(x.k==='wc'){const d=(DATA.WDL||[]).find(y=>y.p===x.p)||{},done=!!st.vid['wc:'+x.p];
         h+='<div class="row" style="margin-top:8px;align-items:stretch"><button class="btn '+(done?'acc':'pri')+'" style="flex:1;text-align:left" data-act="wlesson" data-v="'+x.p+'">'+(done?'✅ ':'🔤 ')+'单词 · 带背 '+esc(d.t||'')+' <span class="muted" style="font-size:12px">20 分钟 · '+((d.words||[]).length)+' 词</span><span class="muted" style="font-size:11px;display:block;margin-top:2px">排定 '+dateLab(dp.date)+' · 先背单词，再看别的</span></button></div>'
@@ -803,12 +851,26 @@ function render(){
      if(!its.length)h+='<div class="muted">网课全部看完了，改为做题巩固。</div>';
      else if(!nd)h+='<div class="row" style="margin-top:10px"><button class="btn acc" data-act="daymore">今天的看完了 · 提前学下一批</button></div>';
      h+='<div class="row" style="margin-top:10px"><button class="btn ghost" data-act="watchQuiz">用已看完的课出 20 题（四科）</button></div>';
-     h+='<div class="muted" style="margin-top:6px">网课总进度 '+pg.d+'/'+pg.n+' 讲，剩约 '+Math.round(pg.leftMin/60)+' 小时；按每天 '+(st.vbudget||120)+' 分钟视频预计 '+pg.fin+' 看完。原计划本周 W'+planIdx()+'：'+(pw?esc(pw.task):'')+'。';
+     h+='<div class="muted" style="margin-top:6px">网课总进度 '+pg.d+'/'+pg.n+' 讲，剩约 '+Math.round(pg.leftMin/60)+' 小时；按每天 '+vBudget()+' 分钟视频预计 '+pg.fin+' 看完。原计划本周 W'+planIdx()+'：'+(pw?esc(pw.task):'')+'。';
      h+='<br>题只从「看过」的讲次所在章节出，没看的章节一道都不会出现。</div></div>';}
+    if(firstRound()){
+      h+='<div class="card" style="border-left:4px solid #1f7a4d"><h3>一轮章节闭环 · 过一章，刷一章</h3><div class="muted" style="font-size:12.5px;line-height:1.65">每章刷 15–25 题：低于 70% 留在本章，回看错题对应讲段再刷同类题；70–85% 错题自动存档后前进；高于 85% 直接前进。基础题约 70%，本章学完满 3 天才解锁约 25% 章内小综合；一轮不出整卷、真题和跨章综合。</div>';
+      ['ee','zg'].forEach(k=>{const ch=loopCh(k);
+        if(!ch){h+='<div class="item"><b>'+SNAME[k]+'一轮章节已全部达标</b><div class="muted">保持错题回炉，等二轮再做跨章综合。</div></div>';return}
+        const a=chStats(ch),vd=chVideoDone(k,ch),got=vGot(k,ch),dur=vDur(k,ch);
+        let msg='先看完本章课，再刷本章题';if(vd&&a.n<15)msg='本章课已看完，还差 '+(15-a.n)+' 题才够判定';
+        else if(vd&&a.n>=15&&a.acc<70)msg='低于 70%：留在本章，先回看错题对应讲段，再刷同类题';
+        else if(vd&&a.n>=15)msg='已达标：下一章已自动进入今日课程';
+        h+='<div class="item"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+SNAME[k]+' · '+esc((LW[ch]||{}).name||ch)+'</b><span class="tag">'+a.acc+'%</span></div>'
+          +'<div class="muted" style="font-size:12px;margin-top:3px">视频 '+got+'/'+dur+' 讲 · 最近判定 '+a.n+'/25 题（至少 15）· 答对 '+a.r+' 题</div>'
+          +'<div class="muted" style="font-size:12px;margin-top:3px">'+msg+'</div>'
+          +'<div class="row" style="margin-top:6px"><button class="btn sm pri" data-act="loopQuiz" data-v="'+k+'|'+ch+'">'+ (a.n>=15&&a.acc<70?'再刷本章同类题':'刷本章 20 题')+'</button><span class="muted" style="font-size:11px;align-self:center">'+(chSmallOpen(k,ch)?'含章内小综合':'小综合在本章学完满 3 天后解锁')+'</span></div></div>'});
+      h+='<div class="muted" style="font-size:12px">制图复杂相贯线、换面法、旋转法不练；作图先描图。电工暂态、复杂交流、运放综合不练。数学只做例题变式与基础题，英语只背单词、基础语法和短篇阅读。</div></div>';
+    }
     {const w=planIdx(),rv=st.revDone[w];if(revOn()&&!(rv&&rv.d===day())){
       const ws=weekStats(w);h+='<div class="card" style="border-left:4px solid #c95f2c"><h3>今天是周日 · 该做本周复盘</h3><div class="muted" style="font-size:13px;line-height:1.7">一周固定周日回看：本周看了 '+ws.vid+' 讲、做了 '+ws.n+' 题（正确率 '+(ws.n?ws.acc+'%':'—')+'）、留下 '+ws.ids.length+' 道错题。</div><button class="btn pri" style="margin-top:8px" data-act="wrev" data-v="'+w+'">开始第 '+w+' 周复盘</button></div>';}}
     {const _td=day();const _te=examPlan().filter(function(x){return x.d===_td})[0];const _tr=(st.exams||{})[_td];
-     if(_te&&!_tr)h+='<div class="card" style="border-left:4px solid var(--acc)"><h3>今天有考试：'+esc(_te.name)+'</h3><div class="muted" style="font-size:12.5px">建议现在做，做完这次成绩会记进日历。</div><button class="btn pri" style="margin-top:8px" data-act="examgo" data-v="'+_te.w+'">开考</button></div>';}
+     if(!firstRound()&&_te&&!_tr)h+='<div class="card" style="border-left:4px solid var(--acc)"><h3>今天有考试：'+esc(_te.name)+'</h3><div class="muted" style="font-size:12.5px">建议现在做，做完这次成绩会记进日历。</div><button class="btn pri" style="margin-top:8px" data-act="examgo" data-v="'+_te.w+'">开考</button></div>';}
     h+='<div class="stat"><div><b>'+t.n+'</b><span>今日做题</span></div><div><b>'+(t.n?t.acc+'%':'—')+'</b><span>今日正确率</span></div><div><b>'+Object.keys(st.wrong).length+'</b><span>错题在册</span></div><div><b>'+(st.streak||0)+'</b><span>连续天数</span></div></div>';
     const dc=doneCount(),lt=LS.length;
     {const sp=studyProgress();h+='<div class="card"><h3>学习进度 '+dc+' / '+lt+' 章学完 · 按讲次 '+sp.pct+'%</h3><div class="prog"><i style="width:'+sp.pct+'%"></i></div><div class="row"><button class="btn pri" data-act="learn">勾今天学完的章节</button><button class="btn ghost" data-act="diag">知识点诊断</button></div><div class="muted" style="margin-top:8px">当前 '+ph.n+'（计划进度 '+ph.p+'%）：整卷难度按题位从 '+ph.lo+' 递增到 '+ph.hi+'；只出你已学章节，近14天做过的题自动避开。</div></div>';
@@ -821,7 +883,7 @@ function render(){
     h+='<div class="card"><h3>今天做什么</h3>';
     h+='<button class="btn ghost" style="margin-top:8px" data-act="plan">看本周计划（W'+planIdx()+'）· 按课程出题</button>';
     {const ds=dailySet();h+='<button class="btn pri" style="margin-top:8px" data-act="startDaily">刷'+esc(ds.name)+'</button>';
-    h+='<button class="btn ghost" style="margin-top:8px" data-act="proQuiz">专业课今日练（电工＋制图 · 按看过讲次出）</button>';
+    if(!firstRound())h+='<button class="btn ghost" style="margin-top:8px" data-act="proQuiz">专业课今日练（电工＋制图 · 按看过讲次出）</button>';
     if(ds.core<10)h+='<div class="muted" style="margin-top:6px">本讲题少是因为一讲只对应 2–6 个知识点；看完今天的课，可练题会变多。同章补的题不会跳出你正在学的那一章。</div>';}
     if(due)h+='<button class="btn acc" style="margin-top:10px" data-act="review">复习到期错题 '+due+' 道</div>';
     else h+='<div class="muted" style="margin-top:8px">今天没有到期错题，专心刷新题。</div>';
@@ -1026,7 +1088,8 @@ function render(){
       h+='<div class="kv"><span>形态</span><b>'+(isWeek?'30 题 / 25 分钟 / 只考本周':'合卷 59 题 / 150 分钟')+'</b></div>';
       h+='<button class="btn pri" style="margin-top:10px" data-act="examgo" data-v="'+nextOne.w+'">'+(dd===0?'今天开考':'提前做这场')+'</button></div>';
     }
-    h+='<div class="card"><h3>全部安排（共 '+list.length+' 场）</h3><div class="list">';
+    if(firstRound())h+='<div class="card"><h3>一轮不做整卷</h3><div class="muted" style="font-size:12.5px;line-height:1.7">2027-02-28 前只做过章基础题、章内小综合和错题回炉。周测、月考、阶段考、跨章综合与真题全部锁定；2025 装备制造卷、2026 英语卷继续封存到 W19–W21。</div></div>';
+    else h+='<div class="card"><h3>全部安排（共 '+list.length+' 场）</h3><div class="list">';
     list.forEach(function(x){
       const r=recs[x.d];
       const passed=x.d<td;
@@ -1532,6 +1595,7 @@ document.addEventListener('click',e=>{
     if(!q.length){toast('这一课的词都已认识，去背下一课');return}
     ui.wq=q;ui.wi=0;ui.wShow=false;ui.combo=0;ui.wbName=L.n+' 第 '+L.k+'/'+L.tot+' 课';ui.view='wb';render();return}
   if(act==='examgo'){
+    if(firstRound()){toast('一轮不做周测、整卷或跨章综合，请先完成当前章闭环');return}
     const w=Number(v);const it=examPlan().filter(function(x){return x.w===w})[0];if(!it)return;
     let ex=null;
     if(it.type==='week')ex=buildWeekQuiz(w);else ex=buildExam('zb');
@@ -1552,10 +1616,10 @@ document.addEventListener('click',e=>{
   if(act==='planOpen'){ui.dPlan=(ui.dPlan===v?'':v);render();return}
   if(act==='planQuiz'){const s=planSet(Number(v));if(!s||!s.length){toast('该周章节暂时没题，先看课');return}
     ui.view='run';ui.run={items:s.map(q=>q.id),name:'W'+v+' 计划题'};ui.idx=0;ui.rev={};render();return}
-  if(act==='planDone'){const p=PLAN[Number(v)-1];if(!p)return;p.ch.forEach(id=>{if(!st.done[id])st.done[id]=day()});save();toast('已整章开放 W'+v+' 的 '+p.ch.length+' 章：没看的讲次也会出题');render();return}
+  if(act==='planDone'){if(firstRound()){toast('一轮按当前章推进，不能整周跳章开放');return}const p=PLAN[Number(v)-1];if(!p)return;p.ch.forEach(id=>{if(!st.done[id])st.done[id]=day()});save();toast('已整章开放 W'+v+' 的 '+p.ch.length+' 章：没看的讲次也会出题');render();return}
   if(act==='dstep'){ui.dSteps=(ui.dSteps===v?'':v);render();return}
   if(act==='learn'){ui.view='learn';render();return}
-  if(act==='vbudget'){st.vbudget=Number(v);if(st.dayPlan&&st.dayPlan.items.every(x=>st.vid[vKey(x.k,x.p)]))delete st.dayPlan;save();render();return}
+  if(act==='vbudget'){st.vbudget=Number(v);delete st.dayPlan;save();render();return}
   if(act==='daymore'){dayPlanMore();render();return}
   if(act==='exp'){const c=expCode(),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c],{type:'text/plain'}));a.download='专升本进度-'+day()+'.txt';document.body.appendChild(a);a.click();a.remove();ui.sync='exp';render();return}
   if(act==='impt'){ui.sync='imp';render();return}
@@ -1589,7 +1653,7 @@ document.addEventListener('click',e=>{
     ui.view='run';ui.run={items:arr.map(q=>q.id),name:(k==='math'||k==='en'?'第'+p+'讲·':'')+((LW[ch]||{}).name||ch)+' 10题'};ui.idx=0;ui.rev={};render();return}
   if(act==='vchq'){const ch=v;const arr=chPick([ch],10,hash(day()+ch));if(!arr.length){toast('这章还没题，先看课');return}
     ui.view='run';ui.run={items:arr.map(q=>q.id),name:((LW[ch]||{}).name||ch)+'·10题'};ui.idx=0;ui.rev={};render();return}
-  if(act==='proQuiz'){const arr=['ee','zg'].map(k=>pickSmart(k,10,hash(day()+k+'pro'),[1,2,3,4])).reduce((a,b)=>a.concat(b),[]);
+  if(act==='proQuiz'){if(firstRound()){toast('请用首页「刷本章20题」，一轮不跨章混合练');return}const arr=['ee','zg'].map(k=>pickSmart(k,10,hash(day()+k+'pro'),[1,2,3,4])).reduce((a,b)=>a.concat(b),[]);
     if(!arr.length){toast('电工/制图还没看任何一讲，先看今天的课');ui.view='watch';ui.vsub='ee';ui.vp=vNext('ee',0);render();return}
     ui.view='run';ui.run={items:arr.map(q=>q.id),name:'专业课·今日'+arr.length+'题'};ui.idx=0;ui.rev={};render();return}
   if(act==='watchQuiz'){const chs=[];Object.keys(VID).forEach(k=>{VID[k].parts.forEach(x=>{if(x.ch!=='skip'&&st.vid[vKey(k,vH(x))]&&chs.indexOf(x.ch)<0)chs.push(x.ch)})});
@@ -1601,6 +1665,9 @@ document.addEventListener('click',e=>{
   if(act==='openAll'){st.openAll=!st.openAll;save();toast(st.openAll?'已开启全范围出题':'已回到按进度出题');render();return}
   if(act==='toggle'){if(st.done[v])delete st.done[v];else st.done[v]=day();save();
     toast((st.done[v]?'已标记学完：':'已取消：')+((LW[v]||{}).name||v));render();return}
+  if(act==='loopQuiz'){const a=String(v).split('|'),k=a[0],ch=a[1],set=chapterQuiz(k,ch,20);
+    if(!set.items.length){toast('本章题还没开放：先看完本章对应讲次');return}
+    ui.view='run';ui.run={items:set.items,name:SNAME[k]+' · '+((LW[ch]||{}).name||ch)+' · 本章 '+set.items.length+' 题'+(set.small?'（含小综合）':'（基础为主）'),core:set.items.length};ui.idx=0;ui.rev={};render();return}
   if(act==='startDaily'){const s=dailySet();if(!s.items.length){toast('先看今天的课，看完点「看完这讲」，题就按你看的内容出');ui.view='watch';ui.vsub='en';ui.vp=vNext('en',0);render();return}ui.view='run';ui.run=s;ui.idx=0;ui.rev={};render();return}
   if(act==='sub'){ui.subj=v;const arr=pickSmart(v,20,hash(day()+v),v==='ee'?[1,2,3,4]:(v==='zg'?[1,2]:[1,2,7,8]));
     if(!arr||!arr.length){toast(SUB[v]+' 这门还没有题，先看课程/讲义');return}
@@ -1659,7 +1726,7 @@ document.addEventListener('click',e=>{
   if(act==='cvsSave'){if(!CVS.g)return;try{const url=CVS.g.canvas.toDataURL('image/png');const a=document.createElement('a');a.href=url;a.download='制图作业.png';a.click();toast('已保存图片')}catch(e){toast('当前环境不支持保存')}return}
   if(act==='examPick'){ui.view='examPick';render();return}
   if(act==='sealed'){toast('已封存：W19（2027-03-08）起开放，真题留到最后当全真模拟');return}
-  if(act==='examStart'){const ex=buildExam(v);if(!ex)return;ui.exam=ex;ui.view='exam';ui.idx=0;ui.rev={};render();return}
+  if(act==='examStart'){if(firstRound()){toast('一轮不做整卷，真题继续封存');return}const ex=buildExam(v);if(!ex)return;ui.exam=ex;ui.view='exam';ui.idx=0;ui.rev={};render();return}
   if(act==='prev'){
     if(ui.view==='mark'&&ui.mark){ui.mark.idx=Math.max(0,ui.mark.idx-1)}
     else{ui.idx=Math.max(0,ui.idx-1)}
@@ -1745,6 +1812,7 @@ function weekdayCn(ds){
   return '周'+w;
 }
 function examPlan(){
+  if(firstRound())return [];
   const base=new Date('2026-11-30T00:00:00+08:00');
   const first=new Date(base);first.setDate(first.getDate()+(7-first.getDay())%7);
   const out=[];
